@@ -205,7 +205,21 @@ export default function App() {
 
   return (
     <main className="app">
-      <Lights className="lights-top" count={30} />
+      <div className="snow" aria-hidden="true" />
+      <Lights className="lights-top" count={44} />
+      <Lights className="lights-top second" count={44} />
+      <Lights className="lights-bottom" count={44} />
+
+      <div className="promo" aria-hidden="true">
+        <div className="promo-track">
+          {[0, 1].map((n) => (
+            <span key={n}>
+              ★ ALL 24 DOORS 100% OFF ★ FREE TINY CHOCOLATE WITH EVERY DOOR ★ GENIUS INVENTIONS
+              INSIDE ★ NO REFUNDS ON EXPECTATIONS ★ CONDITIONS APPLY ★{' '}
+            </span>
+          ))}
+        </div>
+      </div>
 
       {imprint?.kind === 'imprint' && (
         // Deliberately hard to find: tiny, nearly invisible, no pointer cursor, not focusable.
