@@ -35,4 +35,12 @@ describe('chocolateMm', () => {
     }
     expect(new Set(sizes).size).toBeGreaterThan(5)
   })
+
+  it('door 2 always has the drawing task, whatever the board', () => {
+    for (let seed = 1; seed <= 200; seed++) {
+      const door = generateDoors(seed)[1]
+      expect(door.gates.some((g) => g.kind === 'draw')).toBe(true)
+      expect(door.gates.length).toBeLessThanOrEqual(2)
+    }
+  })
 })
