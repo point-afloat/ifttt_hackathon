@@ -1,0 +1,11 @@
+node_modules
+dist
+.git
+.gitignore
+openspec
+*.md
+.env
+.env.*
+souk-setup*.py
+Dockerfile
+.dockerignore

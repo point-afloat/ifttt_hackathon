@@ -154,6 +154,26 @@ describe('new browser gates', () => {
     expect(run(g, { type: 'choice', value: 'Beige' }).done).toBe(true)
   })
 
+  it('imprint: done only when the imprint itself is found', () => {
+    const g = initGate({ kind: 'imprint', x: 40, y: 60 })
+    expect(run(g, { type: 'click', now: 0 }, { type: 'text', text: 'imprint' }).done).toBe(false)
+    expect(run(g, { type: 'imprint' }).done).toBe(true)
+  })
+
+  it('imprint: sits somewhere on the page, away from the very edge', () => {
+    for (let seed = 0; seed < 200; seed++) {
+      for (const door of generateDoors(seed)) {
+        for (const spec of door.gates) {
+          if (spec.kind !== 'imprint') continue
+          expect(spec.x).toBeGreaterThanOrEqual(3)
+          expect(spec.x).toBeLessThanOrEqual(97)
+          expect(spec.y).toBeGreaterThanOrEqual(14)
+          expect(spec.y).toBeLessThanOrEqual(94)
+        }
+      }
+    }
+  })
+
   it('key: matches the letter in either case', () => {
     const g = initGate({ kind: 'key', key: 'q' })
     expect(run(g, { type: 'key', key: 'w' }).done).toBe(false)
@@ -180,7 +200,7 @@ describe('generateGates', () => {
     for (let seed = 0; seed < 100; seed++) {
       for (const door of generateDoors(seed)) door.gates.forEach((g) => seen.add(g.kind))
     }
-    expect(seen.size).toBe(16)
+    expect(seen.size).toBe(17)
   })
 
   it('is deterministic for the same rng seed', () => {

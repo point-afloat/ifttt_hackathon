@@ -23,6 +23,8 @@ export type GateSpec =
   /** Pick the right answer to a question from a few choices. */
   | { kind: 'answer'; question: string; answer: string; choices: string[] }
   | { kind: 'key'; key: string }
+  /** Find the manufacturer's imprint: a tiny, almost invisible spot at (x, y), in percent of the page. */
+  | { kind: 'imprint'; x: number; y: number }
   /** Win a small game in the door's panel. */
   | { kind: 'minigame'; game: MiniGame }
   /** Press the page button with this label. */
@@ -51,6 +53,7 @@ export type GateEvent =
   | { type: 'scroll'; atBottom: boolean }
   | { type: 'key'; key: string }
   | { type: 'choice'; value: string }
+  | { type: 'imprint' }
   | { type: 'minigame-won'; game: MiniGame }
   | { type: 'button'; label: string }
 
@@ -118,6 +121,7 @@ function targetOf(spec: GateSpec): number {
     case 'hover': return spec.seconds
     case 'answer': return 1
     case 'key': return 1
+    case 'imprint': return 1
   }
 }
 
@@ -159,6 +163,8 @@ export function describeGate(spec: GateSpec): string {
       return `Answer correctly: ${spec.question}`
     case 'key':
       return `Press the "${spec.key.toUpperCase()}" key`
+    case 'imprint':
+      return "Find the manufacturer's imprint. It is very small."
   }
 }
 
@@ -275,6 +281,10 @@ export function stepGate(g: Gate, ev: GateEvent): Gate {
       if (ev.type !== 'key' || ev.key.toLowerCase() !== spec.key) return g
       return { ...g, done: true, progress: 1 }
     }
+    case 'imprint': {
+      if (ev.type !== 'imprint') return g
+      return { ...g, done: true, progress: 1 }
+    }
   }
 }
 
@@ -282,7 +292,7 @@ export const isReady = (gates: Gate[]) => gates.every((g) => g.done)
 
 const KINDS = [
   'reload', 'idle', 'clicks', 'phrase', 'tab-away', 'dark-mode', 'minigame', 'button',
-  'resize', 'exact-second', 'shift-click', 'right-click', 'scroll-bottom', 'hover', 'answer', 'key',
+  'resize', 'exact-second', 'shift-click', 'right-click', 'scroll-bottom', 'hover', 'answer', 'key', 'imprint',
 ] as const
 
 export function generateGates(rng: Rng): GateSpec[] {
@@ -317,6 +327,7 @@ export function generateGates(rng: Rng): GateSpec[] {
         return { kind, question: q.question, answer: q.answer, choices: shuffle([q.answer, ...q.wrong], rng) }
       }
       case 'key': return { kind, key: pick(rng, [...'abcdefghijklmnopqrstuvwxyz']) }
+      case 'imprint': return { kind, x: int(rng, 3, 97), y: int(rng, 14, 94) }
     }
   })
 }

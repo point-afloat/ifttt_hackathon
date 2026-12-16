@@ -192,6 +192,7 @@ export default function App() {
     dispatch({ type: 'start', door: generateDoors(next.seed)[0] })
   }
 
+  const imprint = gates.find((g) => g.spec.kind === 'imprint' && !g.done)?.spec
   const hasTextInput = gates.some((g) => g.spec.kind === 'phrase' && !g.done)
   const doneCount = gates.filter((g) => g.done).length
 
@@ -205,6 +206,19 @@ export default function App() {
   return (
     <main className="app">
       <Lights className="lights-top" count={30} />
+
+      {imprint?.kind === 'imprint' && (
+        // Deliberately hard to find: tiny, nearly invisible, no pointer cursor, not focusable.
+        <button
+          className="imprint"
+          style={{ left: `${imprint.x}%`, top: `${imprint.y}%` }}
+          onClick={() => dispatch({ type: 'event', event: { type: 'imprint' } })}
+          aria-hidden="true"
+          tabIndex={-1}
+        >
+          ©
+        </button>
+      )}
 
       <header className="topbar">
         <div className="brand">
