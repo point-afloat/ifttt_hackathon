@@ -12,6 +12,7 @@ import {
 } from './engine/gates'
 import { mulberry32, shuffle } from './engine/rng'
 import { freshSession, loadSession, saveSession } from './engine/storage'
+import DrawPad from './DrawPad'
 import Lights from './Lights'
 import RunawayButton from './RunawayButton'
 import TicTacToe from './TicTacToe'
@@ -35,6 +36,16 @@ function gatesReducer(state: Gate[], action: Action): Gate[] {
 const currentDoor = (doors: Door[], opened: Set<number>) =>
   doors.find((d) => !opened.has(d.number)) ?? null
 
+interface Sprinkle {
+  id: number
+  left: number
+  delay: number
+  duration: number
+  spin: number
+  color: string
+}
+const SPRINKLE_COLORS = ['#ff4d6d', '#ffd166', '#3ddc97', '#4cc9f0', '#c77dff', '#ffffff', '#ff8a3d']
+
 const prefersDark = () => window.matchMedia('(prefers-color-scheme: dark)').matches
 
 export default function App() {
@@ -47,6 +58,7 @@ export default function App() {
   const [text, setText] = useState('')
   const [shaking, setShaking] = useState(false)
   const [regrets, setRegrets] = useState<string[]>([])
+  const [sprinkles, setSprinkles] = useState<Sprinkle[]>([])
   const doors = useMemo(() => generateDoors(seed), [seed])
   const buttons = useMemo(() => shuffle(BUTTONS, mulberry32(seed)), [seed])
   const current = currentDoor(doors, opened)
@@ -144,6 +156,20 @@ export default function App() {
     if (!button) return
     setRegrets((prev) => [button.message, ...prev].slice(0, 3))
     if (button.effect === 'dark') setDark((d) => !d)
+    if (button.effect === 'sprinkles') {
+      const stamp = Date.now()
+      setSprinkles(
+        Array.from({ length: 110 }, (_, i) => ({
+          id: stamp + i,
+          left: Math.random() * 100,
+          delay: Math.random() * 1.1,
+          duration: 2.2 + Math.random() * 1.8,
+          spin: Math.round(Math.random() * 900 - 450),
+          color: SPRINKLE_COLORS[i % SPRINKLE_COLORS.length],
+        })),
+      )
+      window.setTimeout(() => setSprinkles([]), 4600)
+    }
     if (button.effect === 'shake') {
       setShaking(true)
       window.setTimeout(() => setShaking(false), 600)
@@ -206,6 +232,24 @@ export default function App() {
   return (
     <main className="app">
       <div className="snow" aria-hidden="true" />
+      {sprinkles.length > 0 && (
+        <div className="sprinkles" aria-hidden="true">
+          {sprinkles.map((s) => (
+            <i
+              key={s.id}
+              style={
+                {
+                  left: `${s.left}%`,
+                  animationDelay: `${s.delay}s`,
+                  animationDuration: `${s.duration}s`,
+                  background: s.color,
+                  '--spin': `${s.spin}deg`,
+                } as React.CSSProperties
+              }
+            />
+          ))}
+        </div>
+      )}
       <Lights className="lights-top" count={44} />
       <Lights className="lights-top second" count={44} />
       <Lights className="lights-bottom" count={44} />
@@ -350,6 +394,15 @@ export default function App() {
                       <RunawayButton onWin={() => winMinigame('runaway')} />
                     )}
                   </div>
+                ) : null,
+              )}
+              {gates.map((g, i) =>
+                g.spec.kind === 'draw' && !g.done ? (
+                  <DrawPad
+                    key={`${current.number}-d${i}`}
+                    target={g.spec.shape}
+                    onDrawn={(shape) => dispatch({ type: 'event', event: { type: 'drawn', shape } })}
+                  />
                 ) : null,
               )}
               {gates.map((g, i) =>

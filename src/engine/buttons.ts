@@ -4,7 +4,7 @@ export interface PageButton {
   label: string
   message: string
   /** A side effect on the page itself. */
-  effect?: 'dark' | 'shake'
+  effect?: 'dark' | 'shake' | 'sprinkles'
 }
 
 export const BUTTONS: PageButton[] = [
@@ -13,7 +13,7 @@ export const BUTTONS: PageButton[] = [
   { label: 'Increase anticipation', message: 'Anticipation is now 101%.' },
   { label: 'File a complaint', message: 'Complaint filed under "chocolate, size of".' },
   { label: 'Sigh', message: '*sigh*' },
-  { label: 'Add sprinkles', message: 'There are no sprinkles. There never were.' },
+  { label: 'Add sprinkles', message: 'Sprinkles added. Not one of them landed on the chocolate.', effect: 'sprinkles' },
   { label: 'Panic', message: 'Calm down.', effect: 'shake' },
   { label: 'Dim the lights', message: 'Mood lighting engaged.', effect: 'dark' },
   { label: 'Ask for a bigger chocolate', message: 'Request denied. Reference: CHOC-404.' },

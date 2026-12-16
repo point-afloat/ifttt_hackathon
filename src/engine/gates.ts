@@ -3,6 +3,7 @@
 
 import { BUTTONS } from './buttons'
 import { type Rng, int, pick, shuffle } from './rng'
+import { SHAPES, type Shape } from './shapes'
 
 export type GateSpec =
   | { kind: 'reload'; times: number }
@@ -23,6 +24,8 @@ export type GateSpec =
   /** Pick the right answer to a question from a few choices. */
   | { kind: 'answer'; question: string; answer: string; choices: string[] }
   | { kind: 'key'; key: string }
+  /** Draw this shape with the mouse (or a finger) in the door's drawing pad. */
+  | { kind: 'draw'; shape: Shape }
   /** Find the manufacturer's imprint: a tiny, almost invisible spot at (x, y), in percent of the page. */
   | { kind: 'imprint'; x: number; y: number }
   /** Win a small game in the door's panel. */
@@ -54,6 +57,8 @@ export type GateEvent =
   | { type: 'key'; key: string }
   | { type: 'choice'; value: string }
   | { type: 'imprint' }
+  /** The shape the player just drew, as recognised, or 'unknown'. */
+  | { type: 'drawn'; shape: Shape | 'unknown' }
   | { type: 'minigame-won'; game: MiniGame }
   | { type: 'button'; label: string }
 
@@ -122,6 +127,7 @@ function targetOf(spec: GateSpec): number {
     case 'answer': return 1
     case 'key': return 1
     case 'imprint': return 1
+    case 'draw': return 1
   }
 }
 
@@ -165,6 +171,8 @@ export function describeGate(spec: GateSpec): string {
       return `Press the "${spec.key.toUpperCase()}" key`
     case 'imprint':
       return "Find the manufacturer's imprint. It is very small."
+    case 'draw':
+      return `Draw a ${spec.shape} with your mouse (a finger works too)`
   }
 }
 
@@ -285,6 +293,10 @@ export function stepGate(g: Gate, ev: GateEvent): Gate {
       if (ev.type !== 'imprint') return g
       return { ...g, done: true, progress: 1 }
     }
+    case 'draw': {
+      if (ev.type !== 'drawn' || ev.shape !== spec.shape) return g
+      return { ...g, done: true, progress: 1 }
+    }
   }
 }
 
@@ -292,7 +304,7 @@ export const isReady = (gates: Gate[]) => gates.every((g) => g.done)
 
 const KINDS = [
   'reload', 'idle', 'clicks', 'phrase', 'tab-away', 'dark-mode', 'minigame', 'button',
-  'resize', 'exact-second', 'shift-click', 'right-click', 'scroll-bottom', 'hover', 'answer', 'key', 'imprint',
+  'resize', 'exact-second', 'shift-click', 'right-click', 'scroll-bottom', 'hover', 'answer', 'key', 'imprint', 'draw',
 ] as const
 
 export function generateGates(rng: Rng): GateSpec[] {
@@ -328,6 +340,7 @@ export function generateGates(rng: Rng): GateSpec[] {
       }
       case 'key': return { kind, key: pick(rng, [...'abcdefghijklmnopqrstuvwxyz']) }
       case 'imprint': return { kind, x: int(rng, 3, 97), y: int(rng, 14, 94) }
+      case 'draw': return { kind, shape: pick(rng, SHAPES) }
     }
   })
 }

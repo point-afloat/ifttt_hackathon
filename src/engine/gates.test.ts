@@ -174,6 +174,13 @@ describe('new browser gates', () => {
     }
   })
 
+  it('draw: only the right shape counts', () => {
+    const g = initGate({ kind: 'draw', shape: 'circle' })
+    expect(run(g, { type: 'drawn', shape: 'square' }).done).toBe(false)
+    expect(run(g, { type: 'drawn', shape: 'unknown' }).done).toBe(false)
+    expect(run(g, { type: 'drawn', shape: 'circle' }).done).toBe(true)
+  })
+
   it('key: matches the letter in either case', () => {
     const g = initGate({ kind: 'key', key: 'q' })
     expect(run(g, { type: 'key', key: 'w' }).done).toBe(false)
@@ -200,7 +207,7 @@ describe('generateGates', () => {
     for (let seed = 0; seed < 100; seed++) {
       for (const door of generateDoors(seed)) door.gates.forEach((g) => seen.add(g.kind))
     }
-    expect(seen.size).toBe(17)
+    expect(seen.size).toBe(18)
   })
 
   it('is deterministic for the same rng seed', () => {
