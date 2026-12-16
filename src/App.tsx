@@ -1,4 +1,13 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react'
+import {
+  type Action as AppletAction,
+  type Applet,
+  type AppEvent,
+  describeApplet,
+  findMatches,
+  loadApplets,
+  saveApplets,
+} from './engine/applets'
 import { BUTTONS } from './engine/buttons'
 import { type Door, chocolateMm, generateDoors } from './engine/doors'
 import {
@@ -12,6 +21,7 @@ import {
 } from './engine/gates'
 import { mulberry32, shuffle } from './engine/rng'
 import { freshSession, loadSession, saveSession } from './engine/storage'
+import Automations, { type ActivityEntry, type OutboxEntry } from './Automations'
 import DrawPad from './DrawPad'
 import Lights from './Lights'
 import RunawayButton from './RunawayButton'
@@ -21,13 +31,21 @@ import './App.css'
 // Runs once per page load, so it counts exactly one reload.
 const session = loadSession()
 
-type Action = { type: 'event'; event: GateEvent } | { type: 'start'; door: Door | null }
+type Action =
+  | { type: 'event'; event: GateEvent }
+  | { type: 'start'; door: Door | null }
+  | { type: 'complete' }
 
 const startGates = (door: Door | null): Gate[] => (door ? door.gates.map(initGate) : [])
 
 /** Only the current door has live gates; opening it starts fresh gates for the next one. */
 function gatesReducer(state: Gate[], action: Action): Gate[] {
   if (action.type === 'start') return startGates(action.door)
+  if (action.type === 'complete') {
+    return state.every((g) => g.done)
+      ? state
+      : state.map((g) => (g.done ? g : { ...g, done: true, progress: g.target }))
+  }
   const stepped = state.map((g) => stepGate(g, action.event))
   return stepped.some((g, i) => g !== state[i]) ? stepped : state
 }
@@ -59,6 +77,11 @@ export default function App() {
   const [shaking, setShaking] = useState(false)
   const [regrets, setRegrets] = useState<string[]>([])
   const [sprinkles, setSprinkles] = useState<Sprinkle[]>([])
+  const [view, setView] = useState<'play' | 'automations'>('play')
+  const [applets, setApplets] = useState<Applet[]>(loadApplets)
+  const [activity, setActivity] = useState<ActivityEntry[]>([])
+  const [outbox, setOutbox] = useState<OutboxEntry[]>([])
+  const [said, setSaid] = useState<string | null>(null)
   const doors = useMemo(() => generateDoors(seed), [seed])
   const buttons = useMemo(() => shuffle(BUTTONS, mulberry32(seed)), [seed])
   const current = currentDoor(doors, opened)
@@ -69,6 +92,14 @@ export default function App() {
   const reloadBaseRef = useRef(session.doorStartReloads)
   const hoverStart = useRef<number | null>(null)
   const openingTimer = useRef<number | undefined>(undefined)
+  const saidTimer = useRef<number | undefined>(undefined)
+  const nextId = useRef(1)
+  /** The applets that have already run in the chain that is causing the next effect-driven event. */
+  const pendingChain = useRef<string[]>([])
+  /** "Door opened" events wait here until the app has moved on to the next door. */
+  const doorQueue = useRef<{ event: AppEvent; chain: string[] }[]>([])
+  const prevDark = useRef(dark)
+  const doneRef = useRef({ door: currentNumber, done: gates.map((g) => g.done) })
 
   // Don't leave a pending door-opening behind if the page goes away.
   useEffect(() => () => window.clearTimeout(openingTimer.current), [])
@@ -151,42 +182,111 @@ export default function App() {
     dispatch({ type: 'event', event: { type: 'text', text: value } })
   }
 
-  const pressButton = (label: string) => {
+  // ---- Applets: what happens, and what the applets do about it ----
+
+  const log = (text: string) =>
+    setActivity((prev) => [{ id: nextId.current++, text }, ...prev].slice(0, 30))
+
+  const say = (text: string) => {
+    setSaid(text)
+    window.clearTimeout(saidTimer.current)
+    saidTimer.current = window.setTimeout(() => setSaid(null), 8000)
+  }
+
+  const rain = () => {
+    const stamp = Date.now()
+    setSprinkles(
+      Array.from({ length: 110 }, (_, i) => ({
+        id: stamp + i,
+        left: Math.random() * 100,
+        delay: Math.random() * 1.1,
+        duration: 2.2 + Math.random() * 1.8,
+        spin: Math.round(Math.random() * 900 - 450),
+        color: SPRINKLE_COLORS[i % SPRINKLE_COLORS.length],
+      })),
+    )
+    window.setTimeout(() => setSprinkles([]), 4600)
+  }
+
+  const shake = () => {
+    setShaking(true)
+    window.setTimeout(() => setShaking(false), 600)
+  }
+
+  /** Tell the applets that something happened. `chain` is the applets already run on the way here. */
+  const fire = (event: AppEvent, chain: string[] = []) => {
+    for (const applet of findMatches(applets, event, chain)) {
+      log(`▶ ${describeApplet(applet)}`)
+      for (const action of applet.actions) runAction(action, applet, chain)
+    }
+  }
+
+  const runAction = (action: AppletAction, applet: Applet, chain: string[]) => {
+    const next = [...chain, applet.id]
+    switch (action.kind) {
+      case 'say':
+        say(action.text)
+        break
+      case 'sprinkles':
+        rain()
+        break
+      case 'shake':
+        shake()
+        break
+      case 'toggle-night':
+        pendingChain.current = next
+        setDark((d) => !d)
+        break
+      case 'outbox':
+        setOutbox((prev) =>
+          [
+            { id: nextId.current++, channel: action.channel, text: action.text, at: new Date().toLocaleTimeString() },
+            ...prev,
+          ].slice(0, 20),
+        )
+        break
+      case 'complete-conditions':
+        pendingChain.current = next
+        dispatch({ type: 'complete' })
+        window.setTimeout(() => (pendingChain.current = []), 100)
+        break
+      case 'press-button':
+        pressButton(action.label, next)
+        break
+      case 'open-door':
+        openDoor({ force: true, chain: next })
+        break
+    }
+  }
+
+  const pressButton = (label: string, chain: string[] = []) => {
     const button = BUTTONS.find((b) => b.label === label)
     if (!button) return
     setRegrets((prev) => [button.message, ...prev].slice(0, 3))
-    if (button.effect === 'dark') setDark((d) => !d)
-    if (button.effect === 'sprinkles') {
-      const stamp = Date.now()
-      setSprinkles(
-        Array.from({ length: 110 }, (_, i) => ({
-          id: stamp + i,
-          left: Math.random() * 100,
-          delay: Math.random() * 1.1,
-          duration: 2.2 + Math.random() * 1.8,
-          spin: Math.round(Math.random() * 900 - 450),
-          color: SPRINKLE_COLORS[i % SPRINKLE_COLORS.length],
-        })),
-      )
-      window.setTimeout(() => setSprinkles([]), 4600)
+    if (button.effect === 'dark') {
+      pendingChain.current = chain
+      setDark((d) => !d)
     }
-    if (button.effect === 'shake') {
-      setShaking(true)
-      window.setTimeout(() => setShaking(false), 600)
-    }
+    if (button.effect === 'sprinkles') rain()
+    if (button.effect === 'shake') shake()
     dispatch({ type: 'event', event: { type: 'button', label } })
+    fire({ type: 'button', label }, chain)
   }
 
   const answer = (spec: { answer: string }, value: string) => {
-    if (value !== spec.answer) setRegrets((prev) => ['Wrong. The chocolate is still tiny.', ...prev].slice(0, 3))
+    if (value !== spec.answer) {
+      setRegrets((prev) => ['Wrong. The chocolate is still tiny.', ...prev].slice(0, 3))
+      fire({ type: 'wrong-answer' })
+    }
     dispatch({ type: 'event', event: { type: 'choice', value } })
   }
 
   const winMinigame = (game: MiniGame) =>
     dispatch({ type: 'event', event: { type: 'minigame-won', game } })
 
-  const openDoor = () => {
-    if (!current || !isReady(gates) || opening !== null) return
+  const openDoor = (opts: { force?: boolean; chain?: string[] } = {}) => {
+    if (!current || opening !== null) return
+    if (!opts.force && !isReady(gates)) return
     const number = current.number
     const next = new Set(opened).add(number)
     setOpening(number)
@@ -195,6 +295,11 @@ export default function App() {
     openingTimer.current = window.setTimeout(
       () => {
         reloadBaseRef.current = reloadsRef.current
+        // Applets hear about it once the app has moved on to the next door.
+        doorQueue.current.push({
+          event: { type: 'door-opened', door: number, mm: chocolateMm(seed, number) },
+          chain: opts.chain ?? [],
+        })
         setOpened(next)
         setLastOpened(number)
         setOpening(null)
@@ -204,6 +309,47 @@ export default function App() {
       reduced ? 500 : 2600,
     )
   }
+
+  // The effects below must run only when their own state changes, yet always use the latest
+  // `fire` (it sees the current applets). So they call it through this ref.
+  const fireRef = useRef(fire)
+  useEffect(() => {
+    fireRef.current = fire
+  })
+
+  // Doors that have just opened: tell the applets, now that the next door is current.
+  useEffect(() => {
+    while (doorQueue.current.length > 0) {
+      const queued = doorQueue.current.shift()!
+      fireRef.current(queued.event, queued.chain)
+    }
+  }, [opened])
+
+  // Conditions that have just been completed.
+  useEffect(() => {
+    const prev = doneRef.current
+    if (prev.door === currentNumber) {
+      const chain = pendingChain.current
+      gates.forEach((g, i) => {
+        if (g.done && !prev.done[i]) {
+          fireRef.current({ type: 'condition-done', condition: g.spec.kind }, chain)
+        }
+      })
+    }
+    doneRef.current = { door: currentNumber, done: gates.map((g) => g.done) }
+  }, [gates, currentNumber])
+
+  // Night shift or day shift has just started.
+  useEffect(() => {
+    if (prevDark.current === dark) return
+    prevDark.current = dark
+    const chain = pendingChain.current
+    pendingChain.current = []
+    fireRef.current({ type: 'night-shift', dark }, chain)
+  }, [dark])
+
+  // Keep the applets.
+  useEffect(() => saveApplets(applets), [applets])
 
   const reshuffle = () => {
     window.clearTimeout(openingTimer.current)
@@ -223,7 +369,9 @@ export default function App() {
   const doneCount = gates.filter((g) => g.done).length
 
   const helperSays =
-    lastOpened !== null
+    said !== null
+      ? said
+      : lastOpened !== null
       ? `Boss! Door ${lastOpened} is open. The chocolate: ${chocolateMm(seed, lastOpened)} mm. A masterpiece of smallness.`
       : current
         ? `Boss, door ${current.number} needs your genius. Please read the blueprint.`
@@ -265,7 +413,7 @@ export default function App() {
         </div>
       </div>
 
-      {imprint?.kind === 'imprint' && (
+      {view === 'play' && imprint?.kind === 'imprint' && (
         // Deliberately hard to find: tiny, nearly invisible, no pointer cursor, not focusable.
         <button
           className="imprint"
@@ -283,6 +431,14 @@ export default function App() {
           <span className="stamp">Patent pending No. 24</span>
           <h1>Advent Contraption</h1>
           <p className="tagline">Automate tiny chocolate disappointments.</p>
+          <div className="tabs" role="tablist">
+            <button role="tab" aria-selected={view === 'play'} className={`tab ${view === 'play' ? 'on' : ''}`} onClick={() => setView('play')}>
+              Workshop
+            </button>
+            <button role="tab" aria-selected={view === 'automations'} className={`tab ${view === 'automations' ? 'on' : ''}`} onClick={() => setView('automations')}>
+              Automations
+            </button>
+          </div>
         </div>
         <div
           className="gauge"
@@ -299,6 +455,24 @@ export default function App() {
         </div>
       </header>
 
+      {view === 'automations' ? (
+        <div className="workshop automations">
+          <Automations
+            applets={applets}
+            activity={activity}
+            outbox={outbox}
+            onAdd={(a) => setApplets((prev) => [a, ...prev])}
+            onToggle={(id) =>
+              setApplets((prev) => prev.map((a) => (a.id === id ? { ...a, enabled: !a.enabled } : a)))
+            }
+            onDelete={(id) => setApplets((prev) => prev.filter((a) => a.id !== id))}
+            onTest={(a) => {
+              log(`▶ Test: ${describeApplet(a)}`)
+              a.actions.forEach((act) => runAction(act, a, []))
+            }}
+          />
+        </div>
+      ) : (
       <div className="workshop">
         <aside className="plate tools" aria-label="Tools">
           <h2><span className="chip">Tool wall</span></h2>
@@ -401,7 +575,10 @@ export default function App() {
                   <DrawPad
                     key={`${current.number}-d${i}`}
                     target={g.spec.shape}
-                    onDrawn={(shape) => dispatch({ type: 'event', event: { type: 'drawn', shape } })}
+                    onDrawn={(shape) => {
+                      dispatch({ type: 'event', event: { type: 'drawn', shape } })
+                      fire({ type: 'drawn', shape })
+                    }}
                   />
                 ) : null,
               )}
@@ -428,7 +605,7 @@ export default function App() {
               <button
                 className="open-button"
                 disabled={!isReady(gates) || opening !== null}
-                onClick={openDoor}
+                onClick={() => openDoor()}
               >
                 {opening === current.number ? 'Opening…' : 'Open door'}
               </button>
@@ -438,6 +615,7 @@ export default function App() {
           )}
         </section>
       </div>
+      )}
 
       <footer className="helper" aria-live="polite">
         <span className="helper-bot" aria-hidden="true">💡</span>
