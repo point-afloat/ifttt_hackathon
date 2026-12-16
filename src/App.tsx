@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { BUTTONS } from './engine/buttons'
-import { type Door, generateDoors } from './engine/doors'
+import { type Door, chocolateMm, generateDoors } from './engine/doors'
 import {
   type Gate,
   type GateEvent,
@@ -12,6 +12,7 @@ import {
 } from './engine/gates'
 import { mulberry32, shuffle } from './engine/rng'
 import { freshSession, loadSession, saveSession } from './engine/storage'
+import Lights from './Lights'
 import RunawayButton from './RunawayButton'
 import TicTacToe from './TicTacToe'
 import './App.css'
@@ -40,6 +41,8 @@ export default function App() {
   const [seed, setSeed] = useState(session.seed)
   const [opened, setOpened] = useState<Set<number>>(new Set(session.opened))
   const [lastOpened, setLastOpened] = useState<number | null>(null)
+  /** The door that is swinging open right now, before the calendar moves on. */
+  const [opening, setOpening] = useState<number | null>(null)
   const [dark, setDark] = useState(prefersDark)
   const [text, setText] = useState('')
   const [shaking, setShaking] = useState(false)
@@ -53,6 +56,10 @@ export default function App() {
   const reloadsRef = useRef(session.reloads)
   const reloadBaseRef = useRef(session.doorStartReloads)
   const hoverStart = useRef<number | null>(null)
+  const openingTimer = useRef<number | undefined>(undefined)
+
+  // Don't leave a pending door-opening behind if the page goes away.
+  useEffect(() => () => window.clearTimeout(openingTimer.current), [])
 
   // Persist the session whenever the board or the opened doors change.
   useEffect(() => {
@@ -95,11 +102,6 @@ export default function App() {
     const onResize = () =>
       dispatch({ type: 'event', event: { type: 'resize', width: window.innerWidth } })
     window.addEventListener('resize', onResize)
-    const onScroll = () => {
-      const atBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4
-      dispatch({ type: 'event', event: { type: 'scroll', atBottom } })
-    }
-    window.addEventListener('scroll', onScroll, { passive: true })
     const onKey = (e: KeyboardEvent) => {
       if (e.key.length === 1) dispatch({ type: 'event', event: { type: 'key', key: e.key } })
     }
@@ -116,11 +118,16 @@ export default function App() {
       events.forEach((e) => window.removeEventListener(e, touch))
       document.removeEventListener('visibilitychange', onVisibility)
       window.removeEventListener('resize', onResize)
-      window.removeEventListener('scroll', onScroll)
       window.removeEventListener('keydown', onKey)
       window.clearInterval(timer)
     }
   }, [])
+
+  const onFinePrintScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    const box = e.currentTarget
+    const atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 4
+    dispatch({ type: 'event', event: { type: 'scroll', atBottom } })
+  }
 
   const clickDoor = (e: React.MouseEvent) => {
     hoverStart.current = null // clicking breaks a hover
@@ -144,20 +151,37 @@ export default function App() {
     dispatch({ type: 'event', event: { type: 'button', label } })
   }
 
+  const answer = (spec: { answer: string }, value: string) => {
+    if (value !== spec.answer) setRegrets((prev) => ['Wrong. The chocolate is still tiny.', ...prev].slice(0, 3))
+    dispatch({ type: 'event', event: { type: 'choice', value } })
+  }
+
   const winMinigame = (game: MiniGame) =>
     dispatch({ type: 'event', event: { type: 'minigame-won', game } })
 
   const openDoor = () => {
-    if (!current || !isReady(gates)) return
-    const next = new Set(opened).add(current.number)
-    reloadBaseRef.current = reloadsRef.current
-    setOpened(next)
-    setLastOpened(current.number)
-    setText('')
-    dispatch({ type: 'start', door: currentDoor(doors, next) })
+    if (!current || !isReady(gates) || opening !== null) return
+    const number = current.number
+    const next = new Set(opened).add(number)
+    setOpening(number)
+    // Let the door swing open and show the chocolate, then move on to the next door.
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    openingTimer.current = window.setTimeout(
+      () => {
+        reloadBaseRef.current = reloadsRef.current
+        setOpened(next)
+        setLastOpened(number)
+        setOpening(null)
+        setText('')
+        dispatch({ type: 'start', door: currentDoor(doors, next) })
+      },
+      reduced ? 500 : 2600,
+    )
   }
 
   const reshuffle = () => {
+    window.clearTimeout(openingTimer.current)
+    setOpening(null)
     const next = freshSession()
     reloadsRef.current = 0
     reloadBaseRef.current = 0
@@ -168,55 +192,119 @@ export default function App() {
     dispatch({ type: 'start', door: generateDoors(next.seed)[0] })
   }
 
-  const hasTextInput = gates.some(
-    (g) => (g.spec.kind === 'phrase' || g.spec.kind === 'answer') && !g.done,
-  )
+  const hasTextInput = gates.some((g) => g.spec.kind === 'phrase' && !g.done)
   const doneCount = gates.filter((g) => g.done).length
+
+  const helperSays =
+    lastOpened !== null
+      ? `Boss! Door ${lastOpened} is open. The chocolate: ${chocolateMm(seed, lastOpened)} mm. A masterpiece of smallness.`
+      : current
+        ? `Boss, door ${current.number} needs your genius. Please read the blueprint.`
+        : 'Boss, all 24 doors are done. Shall I invent a bigger chocolate?'
 
   return (
     <main className="app">
-      <header>
-        <h1>Advent Contraption</h1>
-        <p>
-          One door at a time, each with its own absurd conditions.
-          {' '}{opened.size} / 24 opened. Board #{seed}.
-        </p>
+      <Lights className="lights-top" count={30} />
+
+      <header className="topbar">
+        <div className="brand">
+          <span className="stamp">Patent pending No. 24</span>
+          <h1>Advent Contraption</h1>
+          <p className="tagline">Automate tiny chocolate disappointments.</p>
+        </div>
+        <div
+          className="gauge"
+          role="img"
+          aria-label={`${opened.size} of 24 doors opened`}
+        >
+          <div className="needle" style={{ transform: `rotate(${-90 + (180 * opened.size) / 24}deg)` }} />
+          <span>{opened.size}/24</span>
+        </div>
         <div className="actions">
-          <button onClick={() => setDark((d) => !d)}>{dark ? 'Lights on' : 'Lights off'}</button>
+          <span className="pill">Board #{seed}</span>
+          <button onClick={() => setDark((d) => !d)}>{dark ? 'Day shift' : 'Night shift'}</button>
           <button onClick={reshuffle}>Start over</button>
         </div>
       </header>
 
-      {lastOpened !== null && (
-        <p className="last-opened" aria-live="polite">
-          Door {lastOpened} opened. The chocolate was smaller than you had hoped.
-        </p>
-      )}
+      <div className="workshop">
+        <aside className="plate tools" aria-label="Tools">
+          <h2><span className="chip">Tool wall</span></h2>
+          <div className="button-grid">
+            {buttons.map((b) => (
+              <button key={b.label} onClick={() => pressButton(b.label)}>
+                {b.label}
+              </button>
+            ))}
+          </div>
+          <ul className="regrets" aria-live="polite">
+            {regrets.map((m, i) => (
+              <li key={`${i}-${m}`}>{m}</li>
+            ))}
+          </ul>
+          <h2><span className="chip">Fine print</span></h2>
+          <div className="fine-print" onScroll={onFinePrintScroll} tabIndex={0} aria-label="Fine print">
+            <p>
+              By opening a door you accept that the chocolate behind it may be smaller, older, or
+              shaped differently than the one in your imagination.
+            </p>
+            <p>
+              The workshop accepts no liability for expectations, hopes, or anticipation, whether
+              raised or lowered, by this or any other invention.
+            </p>
+            <p>
+              Gears may turn. Gauges may lie. Pipes may hiss without cause. Any resemblance
+              between the chocolate and a promise is purely mechanical.
+            </p>
+            <p>Scroll on, inventor. The bottom is coming.</p>
+            <p>The very bottom of this box is, as promised, the very bottom of this box.</p>
+          </div>
+        </aside>
 
-      <section className={`stage ${shaking ? 'shake' : ''}`} aria-label="Current door">
-        {current ? (
-          <>
-            <button
-              className="current-door"
-              onClick={clickDoor}
-              onContextMenu={(e) => {
-                e.preventDefault()
-                dispatch({ type: 'event', event: { type: 'context-menu' } })
-              }}
-              onPointerEnter={() => {
-                hoverStart.current = Date.now()
-              }}
-              onPointerLeave={() => {
-                hoverStart.current = null
-              }}
-              aria-label={`Door ${current.number}`}
-            >
-              <span className="num">{current.number}</span>
-              <small>{doneCount} / {gates.length} conditions met</small>
-            </button>
+        <section className={`stage ${shaking ? 'shake' : ''}`} aria-label="Current door">
+          <span className="gear g1" aria-hidden="true">⚙</span>
+          <span className="gear g2" aria-hidden="true">⚙</span>
+          {current ? (
+            <div className={`door-frame ${opening === current.number ? 'opening' : ''}`}>
+              <div className="door-lights" aria-hidden="true" />
+              <div className="door-inside" aria-hidden={opening !== current.number}>
+                <span
+                  className="choc"
+                  style={{ width: chocolateMm(seed, current.number) * 2, height: chocolateMm(seed, current.number) * 2 }}
+                />
+                <small>{chocolateMm(seed, current.number)} mm (actual size, roughly)</small>
+              </div>
+              <button
+                className={`current-door ${opening === current.number ? 'swinging' : ''}`}
+                onClick={clickDoor}
+                onContextMenu={(e) => {
+                  e.preventDefault()
+                  dispatch({ type: 'event', event: { type: 'context-menu' } })
+                }}
+                onPointerEnter={() => {
+                  hoverStart.current = Date.now()
+                }}
+                onPointerLeave={() => {
+                  hoverStart.current = null
+                }}
+                aria-label={`Door ${current.number}`}
+              >
+                <span className="num">{current.number}</span>
+                <small>{doneCount} / {gates.length} conditions met</small>
+              </button>
+            </div>
+          ) : (
+            <div className="plate done-plate">
+              <h2>All 24 doors opened.</h2>
+              <p>The calendar is complete. You may now feel however you feel about it.</p>
+            </div>
+          )}
+        </section>
 
-            <div className="panel">
-              <h2>Door {current.number} wants:</h2>
+        <section className="plate panel blueprint" aria-label="Blueprint">
+          {current ? (
+            <>
+              <h2><span className="chip">Blueprint · door {current.number}</span></h2>
               <ul className="checklist">
                 {gates.map((g, i) => (
                   <li key={i} className={g.done ? 'done' : ''}>
@@ -236,51 +324,43 @@ export default function App() {
                   </div>
                 ) : null,
               )}
+              {gates.map((g, i) =>
+                g.spec.kind === 'answer' && !g.done ? (
+                  <div key={`${current.number}-q${i}`} className="quiz">
+                    {g.spec.choices.map((choice) => (
+                      <button key={choice} onClick={() => answer(g.spec as { answer: string }, choice)}>
+                        {choice}
+                      </button>
+                    ))}
+                  </div>
+                ) : null,
+              )}
               {hasTextInput && (
                 <input
                   className="phrase"
                   value={text}
                   onChange={(e) => onText(e.target.value)}
                   placeholder="Type here"
-                  aria-label="Answer for this door"
+                  aria-label="Phrase for this door"
                 />
               )}
-              <button className="open-button" disabled={!isReady(gates)} onClick={openDoor}>
-                Open door
+              <button
+                className="open-button"
+                disabled={!isReady(gates) || opening !== null}
+                onClick={openDoor}
+              >
+                {opening === current.number ? 'Opening…' : 'Open door'}
               </button>
-            </div>
-          </>
-        ) : (
-          <div className="panel">
-            <h2>All 24 doors opened.</h2>
-            <p>The calendar is complete. You may now feel however you feel about it.</p>
-          </div>
-        )}
-      </section>
+            </>
+          ) : (
+            <p>Nothing left to build.</p>
+          )}
+        </section>
+      </div>
 
-      <section className="buttons" aria-label="Buttons">
-        <h2>Buttons</h2>
-        <div className="button-grid">
-          {buttons.map((b) => (
-            <button key={b.label} onClick={() => pressButton(b.label)}>
-              {b.label}
-            </button>
-          ))}
-        </div>
-        <ul className="regrets" aria-live="polite">
-          {regrets.map((m, i) => (
-            <li key={`${i}-${m}`}>{m}</li>
-          ))}
-        </ul>
-      </section>
-      <footer className="fine-print">
-        <h2>Fine print</h2>
-        <p>
-          By opening a door you accept that the chocolate behind it may be smaller, older, or
-          shaped differently than the one in your imagination. The calendar accepts no liability
-          for expectations, hopes, or anticipation, whether raised or lowered. Scroll on.
-        </p>
-        <p>The very bottom of this page is, as promised, the very bottom of this page.</p>
+      <footer className="helper" aria-live="polite">
+        <span className="helper-bot" aria-hidden="true">💡</span>
+        <p className="bubble">{helperSays}</p>
       </footer>
     </main>
   )

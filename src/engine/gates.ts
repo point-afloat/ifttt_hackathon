@@ -20,8 +20,8 @@ export type GateSpec =
   | { kind: 'scroll-bottom' }
   /** Hover over the door for `seconds` without clicking. */
   | { kind: 'hover'; seconds: number }
-  /** Answer a question typed into the door's text box. */
-  | { kind: 'answer'; question: string; answer: string }
+  /** Pick the right answer to a question from a few choices. */
+  | { kind: 'answer'; question: string; answer: string; choices: string[] }
   | { kind: 'key'; key: string }
   /** Win a small game in the door's panel. */
   | { kind: 'minigame'; game: MiniGame }
@@ -50,6 +50,7 @@ export type GateEvent =
   | { type: 'context-menu' }
   | { type: 'scroll'; atBottom: boolean }
   | { type: 'key'; key: string }
+  | { type: 'choice'; value: string }
   | { type: 'minigame-won'; game: MiniGame }
   | { type: 'button'; label: string }
 
@@ -73,11 +74,23 @@ export const PHRASES = [
   'the chocolate is a lie',
 ]
 
-export const QUESTIONS: { question: string; answer: string }[] = [
-  { question: 'What colour is disappointment?', answer: 'beige' },
-  { question: 'How many chocolates should one realistically expect behind a door?', answer: '1' },
-  { question: 'What is the capital of chocolate?', answer: 'brussels' },
-  { question: 'Is the chocolate bigger than you hoped? (yes or no)', answer: 'no' },
+export const QUESTIONS: { question: string; answer: string; wrong: string[] }[] = [
+  { question: 'What colour is disappointment?', answer: 'Beige', wrong: ['Mauve', 'Teal', 'Chartreuse'] },
+  {
+    question: 'How many chocolates should one realistically expect behind a door?',
+    answer: 'One',
+    wrong: ['Seven', 'A whole box', 'Twelve, plus a toy'],
+  },
+  {
+    question: 'What is the capital of chocolate?',
+    answer: 'Brussels',
+    wrong: ['Cocoa City', 'Truffleton', 'Nougat-sur-Mer'],
+  },
+  {
+    question: 'Is the chocolate bigger than you hoped?',
+    answer: 'No',
+    wrong: ['Yes, enormous', 'Only on Tuesdays', 'It is a chocolate cow'],
+  },
 ]
 
 const reverse = (s: string) => [...s].reverse().join('')
@@ -139,7 +152,7 @@ export function describeGate(spec: GateSpec): string {
     case 'right-click':
       return 'Right-click the door'
     case 'scroll-bottom':
-      return 'Scroll to the very bottom of the page (read the fine print)'
+      return 'Scroll the fine print to the very bottom'
     case 'hover':
       return `Hover over the door for ${spec.seconds} seconds without clicking`
     case 'answer':
@@ -255,7 +268,7 @@ export function stepGate(g: Gate, ev: GateEvent): Gate {
       return { ...g, progress, done: progress >= spec.seconds }
     }
     case 'answer': {
-      if (ev.type !== 'text' || normalise(ev.text) !== spec.answer) return g
+      if (ev.type !== 'choice' || ev.value !== spec.answer) return g
       return { ...g, done: true, progress: 1 }
     }
     case 'key': {
@@ -272,19 +285,9 @@ const KINDS = [
   'resize', 'exact-second', 'shift-click', 'right-click', 'scroll-bottom', 'hover', 'answer', 'key',
 ] as const
 
-type Kind = (typeof KINDS)[number]
-
-/** Gates that both want the door's single text box cannot be combined. */
-const TEXT_GATES: Kind[] = ['phrase', 'answer']
-
 export function generateGates(rng: Rng): GateSpec[] {
   const count = int(rng, 1, 2)
-  const chosen: Kind[] = []
-  for (const kind of shuffle([...KINDS], rng)) {
-    if (chosen.length >= count) break
-    if (TEXT_GATES.includes(kind) && chosen.some((k) => TEXT_GATES.includes(k))) continue
-    chosen.push(kind)
-  }
+  const chosen = shuffle([...KINDS], rng).slice(0, count)
   return chosen.map((kind): GateSpec => {
     switch (kind) {
       case 'reload': return { kind, times: int(rng, 1, 3) }
@@ -305,9 +308,13 @@ export function generateGates(rng: Rng): GateSpec[] {
         if (rng() < 0.5) {
           const a = int(rng, 11, 49)
           const b = int(rng, 11, 49)
-          return { kind, question: `What is ${a} + ${b}?`, answer: String(a + b) }
+          const sum = a + b
+          const wrong = shuffle([sum - 10, sum - 1, sum + 1, sum + 10, sum + 2, sum - 2], rng).slice(0, 3)
+          const choices = shuffle([sum, ...wrong].map(String), rng)
+          return { kind, question: `What is ${a} + ${b}?`, answer: String(sum), choices }
         }
-        return { kind, ...pick(rng, QUESTIONS) }
+        const q = pick(rng, QUESTIONS)
+        return { kind, question: q.question, answer: q.answer, choices: shuffle([q.answer, ...q.wrong], rng) }
       }
       case 'key': return { kind, key: pick(rng, [...'abcdefghijklmnopqrstuvwxyz']) }
     }

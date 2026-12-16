@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { generateDoors } from './doors'
+import { chocolateMm, generateDoors } from './doors'
 
 describe('generateDoors', () => {
   it('has 24 doors numbered 1 to 24 in order', () => {
@@ -22,5 +22,17 @@ describe('generateDoors', () => {
         expect(new Set(kinds).size).toBe(kinds.length)
       }
     }
+  })
+})
+
+describe('chocolateMm', () => {
+  it('is small, stable, and varies', () => {
+    const sizes = Array.from({ length: 24 }, (_, i) => chocolateMm(7, i + 1))
+    expect(sizes).toEqual(Array.from({ length: 24 }, (_, i) => chocolateMm(7, i + 1)))
+    for (const mm of sizes) {
+      expect(mm).toBeGreaterThanOrEqual(6)
+      expect(mm).toBeLessThanOrEqual(24)
+    }
+    expect(new Set(sizes).size).toBeGreaterThan(5)
   })
 })

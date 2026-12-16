@@ -18,3 +18,8 @@ export function generateDoors(seed: number): Door[] {
     gates: generateGates(rng),
   }))
 }
+
+/** How big the chocolate behind a door is, in millimetres. Always small, never a surprise. */
+export function chocolateMm(seed: number, doorNumber: number): number {
+  return 6 + Math.floor(mulberry32(seed * 31 + doorNumber)() * 19)
+}

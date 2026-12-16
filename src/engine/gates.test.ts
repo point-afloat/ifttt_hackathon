@@ -148,10 +148,10 @@ describe('new browser gates', () => {
     expect(run(mid, { type: 'tick', now: 2, idleMs: 0, hoverMs: 3000 }).done).toBe(true)
   })
 
-  it('answer: matches the typed text ignoring case and spaces', () => {
-    const g = initGate({ kind: 'answer', question: 'q', answer: 'beige' })
-    expect(run(g, { type: 'text', text: 'blue' }).done).toBe(false)
-    expect(run(g, { type: 'text', text: '  Beige ' }).done).toBe(true)
+  it('answer: only the right choice completes it', () => {
+    const g = initGate({ kind: 'answer', question: 'q', answer: 'Beige', choices: ['Beige', 'Teal'] })
+    expect(run(g, { type: 'choice', value: 'Teal' }).done).toBe(false)
+    expect(run(g, { type: 'choice', value: 'Beige' }).done).toBe(true)
   })
 
   it('key: matches the letter in either case', () => {
@@ -162,11 +162,15 @@ describe('new browser gates', () => {
 })
 
 describe('generateGates', () => {
-  it('never combines the two gates that both need the text box', () => {
+  it('gives every quiz four distinct choices that include the right answer', () => {
     for (let seed = 0; seed < 300; seed++) {
       for (const door of generateDoors(seed)) {
-        const kinds = door.gates.map((g) => g.kind)
-        expect(kinds.includes('phrase') && kinds.includes('answer')).toBe(false)
+        for (const g of door.gates) {
+          if (g.kind !== 'answer') continue
+          expect(g.choices).toHaveLength(4)
+          expect(new Set(g.choices).size).toBe(4)
+          expect(g.choices).toContain(g.answer)
+        }
       }
     }
   })
