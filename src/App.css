@@ -1,0 +1,81 @@
+:root {
+  --bg: #fffdf8;
+  --fg: #222;
+  --muted: #555;
+  --panel: #f3ece0;
+}
+[data-theme='dark'] {
+  --bg: #14181a;
+  --fg: #eee;
+  --muted: #aaa;
+  --panel: #232a2d;
+}
+body { background: var(--bg); color: var(--fg); transition: background .3s, color .3s; }
+
+.app { max-width: 1100px; margin: 0 auto; padding: 1.5rem; }
+header { text-align: center; }
+header h1 { margin: 0 0 .25rem; }
+header p { margin: .25rem 0 .75rem; color: var(--muted); }
+.actions { display: flex; gap: .5rem; justify-content: center; }
+.actions button { padding: .4rem .9rem; cursor: pointer; }
+
+.stage { margin-top: 1.25rem; display: grid; gap: 1rem; justify-items: center; }
+.stage > .panel { width: 100%; box-sizing: border-box; }
+.current-door {
+  width: 200px;
+  height: 260px;
+  display: grid;
+  place-content: center;
+  gap: .5rem;
+  font: inherit;
+  color: #fff;
+  background: #a3282f;
+  border: 6px solid #e9c46a;
+  border-radius: 10px 10px 4px 4px;
+  cursor: pointer;
+  transition: background .2s;
+}
+.current-door:hover { background: #c1343c; }
+.current-door .num { font-size: 4.5rem; font-weight: 700; line-height: 1; }
+.current-door small { opacity: .85; }
+.last-opened { text-align: center; color: var(--muted); font-style: italic; margin: 1rem 0 0; }
+
+.panel {
+  margin-top: 1rem;
+  padding: 1rem 1.25rem;
+  background: var(--panel);
+  border-radius: 12px;
+  min-height: 7rem;
+}
+.panel h2 { margin: 0 0 .75rem; font-size: 1.1rem; }
+.checklist { list-style: none; margin: 0 0 .75rem; padding: 0; display: grid; gap: .6rem; }
+.checklist li { display: grid; gap: .2rem; }
+.checklist li.done { color: #2a8a3e; }
+.checklist progress { width: 100%; height: .6rem; }
+.phrase { width: 100%; box-sizing: border-box; padding: .5rem; margin-bottom: .75rem; font: inherit; }
+.open-button { padding: .5rem 1.2rem; font: inherit; cursor: pointer; }
+.open-button:disabled { cursor: not-allowed; }
+
+.buttons { margin-top: 1rem; padding: 1rem 1.25rem; background: var(--panel); border-radius: 12px; }
+.buttons h2 { margin: 0 0 .6rem; font-size: 1.1rem; }
+.button-grid { display: flex; flex-wrap: wrap; gap: .5rem; }
+.button-grid button { padding: .4rem .8rem; font: inherit; cursor: pointer; }
+.regrets { list-style: none; margin: .75rem 0 0; padding: 0; min-height: 4rem; color: var(--muted); font-style: italic; }
+
+.stage.shake { animation: shake .6s; }
+@keyframes shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-10px) rotate(-1deg); }
+  40% { transform: translateX(10px) rotate(1deg); }
+  60% { transform: translateX(-8px); }
+  80% { transform: translateX(8px); }
+}
+
+.minigame { margin: 0 0 .75rem; }
+.minigame p { margin: .25rem 0; }
+.ttt { display: grid; grid-template-columns: repeat(3, 64px); gap: 4px; }
+.ttt button { width: 64px; height: 64px; font: inherit; font-size: 1.6rem; font-weight: 700; cursor: pointer; }
+.runaway-field { position: relative; width: 100%; max-width: 360px; height: 120px; background: var(--bg); border-radius: 8px; overflow: hidden; }
+.runaway { position: absolute; padding: .4rem .8rem; font: inherit; cursor: pointer; }
+
+.fine-print { margin-top: 3rem; min-height: 110vh; color: var(--muted); font-size: .8rem; }
